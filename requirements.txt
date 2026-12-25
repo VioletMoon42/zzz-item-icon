@@ -1,0 +1,4 @@
+numpy
+scipy
+Pillow>=10
+moderngl>=5.10

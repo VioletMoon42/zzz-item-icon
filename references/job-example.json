@@ -1,0 +1,12 @@
+{
+ "ini": "C:/모드 폴더/Mod.ini",
+ "out": "icons",
+ "style": "treasure",
+ "texture": "Textures/Diffuse.dds",
+ "values": {"hat": [0, 1, 2], "shoe": [0, 1]},
+ "icons": [
+  {"name": "hat_1", "toggle": "hat", "value": 1},
+  {"name": "shoe_0", "toggle": "shoe", "value": 0},
+  {"name": "mask", "ranges": [["ResourceHeadBIB", 5559, 8067]], "front": 0}
+ ]
+}

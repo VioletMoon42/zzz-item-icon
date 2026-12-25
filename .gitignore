@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+# 게임에서 뽑은 것과 만든 아이콘은 올리지 않는다
+*.blk
+*.dds
+*.buf
+*.ib
+*.mp4
+icons*/
+job*.json
+!references/job-example.json
