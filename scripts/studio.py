@@ -64,16 +64,46 @@ def rot(ax, deg):
 class Part:
     """부품 하나. groups = [(삼각형 정점 (3n,8) = 위치·노멀·uv, 텍스처 RGB uint8)]. 좌표는 z가 위, 캐릭터 정면이 -y."""
 
-    def __init__(s, groups, front=None, pair="auto"):
+    def __init__(s, groups, front=None, pair="auto", focus=None):
+        """focus = 메시는 그대로 두고 카메라만 당길 곳: "major"(가장 큰 구간) 또는 {"z": [아래, 위], "x": [..], "y": [..], "major": true, "zoom": 1.05}"""
         s.g = [(np.asarray(v, "f4"), t) for v, t in groups if len(v)]
         if pair == "auto": s.one_side()
+        elif pair == "one": s.one_side_whole()
         p = np.vstack([v[:, :3] for v, _ in s.g]).astype(float); t = p.reshape(-1, 3, 3)
         s.area = np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) / 2
-        s.p = p; s.c = (p.min(0) + p.max(0)) / 2
-        m = t.mean(1); w = s.area / s.area.sum(); mu = (m * w[:, None]).sum(0); C = ((m - mu) * w[:, None]).T @ (m - mu)
+        s.p = p; s.f, keep, s.zoom = s.aim(focus); s.focus = bool(focus); s.c = (s.f.min(0) + s.f.max(0)) / 2     # p = 전부, f = 화면에 맞출 점
+        a = s.area[keep]; m = t[keep].mean(1); w = a / a.sum(); mu = (m * w[:, None]).sum(0); C = ((m - mu) * w[:, None]).T @ (m - mu)
         e, U = np.linalg.eigh(C); s.axis = U[:, 2] * (1 if U[2, 2] >= 0 else -1)
-        q = p - s.c; h = q @ s.axis; s.long = np.ptp(h) / max(2 * np.percentile(np.linalg.norm(q - h[:, None] * s.axis, axis=1), 98), 1e-9)
+        q = s.f - s.c; h = q @ s.axis; s.long = np.ptp(h) / max(2 * np.percentile(np.linalg.norm(q - h[:, None] * s.axis, axis=1), 98), 1e-9)
         s.front = None if front is None else float(front)     # None = Studio.load가 고른다
+
+    def aim(s, focus):
+        """(화면에 맞출 점, 긴 축을 잴 삼각형, 배율). 삼각형은 하나도 지우지 않는다."""
+        if not focus: return s.p, slice(None), 1.
+        q = {"major": True} if focus == "major" else focus
+        if not isinstance(q, dict) or set(q) - {"x", "y", "z", "major", "zoom"} or not set(q) & {"x", "y", "z", "major"}: raise SystemExit(f'focus를 못 읽었다: {focus} ("major" 또는 {{"z": [아래, 위], "zoom": 1.05}})')
+        m = np.ones(len(s.p), bool)
+        if q.get("major"):
+            n = np.array([len(v) for v, _ in s.g]); e = np.cumsum(n); a = [s.area[(j - k) // 3:j // 3].sum() for j, k in zip(e, n)]; i = int(np.argmax(a)); m[:] = False; m[e[i] - n[i]:e[i]] = True
+        for k, ax in (("x", 0), ("y", 1), ("z", 2)):
+            if k in q: m &= (s.p[:, ax] >= q[k][0]) & (s.p[:, ax] <= q[k][1])
+        t = m.reshape(-1, 3).all(1)
+        if m.sum() < 30 or not s.area[t].sum() > 0: raise SystemExit(f"focus {focus} 안에 메시가 거의 없다. 이 부품의 범위: " + ", ".join(f"{k} {a:.2f}~{b:.2f}" for k, a, b in zip("xyz", s.p.min(0), s.p.max(0))))
+        return s.p[m], t, float(q.get("zoom", 1))
+
+    def one_side_whole(s):
+        """pair = "one": 이어진 덩어리째로 한쪽(x >= 0)만 남긴다. 가운데에 걸친 덩어리는 자르지 않고 통째로 둔다."""
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
+        p = np.vstack([v[:, :3] for v, _ in s.g]); _, i = np.unique(p.round(5), axis=0, return_inverse=True); i = i.reshape(-1, 3); n = i.max() + 1
+        k, lb = connected_components(coo_matrix((np.ones(len(i) * 2), (np.r_[i[:, 0], i[:, 1]], np.r_[i[:, 1], i[:, 2]])), (n, n)), directed=False)
+        hi = np.full(k, -np.inf); np.maximum.at(hi, lb[i[:, 0]], p[:, 0].reshape(-1, 3).max(1)); keep = (hi > .005)[lb[i[:, 0]]]
+        if not keep.any(): return
+        G = []; j = 0
+        for v, t in s.g:
+            c = len(v) // 3; w = v.reshape(-1, 3, v.shape[1])[keep[j:j + c]].reshape(-1, v.shape[1]); j += c
+            if len(w): G.append((w, t))
+        s.g = G
 
     def one_side(s):
         """좌우 한 쌍(신발·뿔·귀걸이)은 한쪽만. 가운데를 지나는 면이 없고 사이가 벌어져 있을 때만 쌍으로 본다."""
@@ -115,7 +145,7 @@ class Studio:
 
     def pick_front(s):
         """정면(도, 0 = 캐릭터 앞)을 15도마다 실제로 그려 보고 고른다: 넓게 보이고 + 무늬·장식이 많이 보이는 쪽. 비기면 캐릭터 앞쪽."""
-        pt = s.part; sc = 1.7 / np.linalg.norm(np.ptp(pt.p, 0)); best = None; A = []
+        pt = s.part; sc = 1.7 / np.linalg.norm(np.ptp(pt.f, 0)); best = None; A = []
         for a in range(0, 360, 15):
             pt.front = float(a); x = s.raw(rot("x", 12) @ pt.base("t", True)[0], sc, (0, 0), 2, 1, 1)[::2, ::2]; m = x[..., 3] > .5; c = x[m][:, :3]
             q = np.unique((c * 5.99).astype(int) @ [36, 6, 1], return_counts=True)[1] / max(len(c), 1); A.append((m.sum(), -(q * np.log(q)).sum()))
@@ -165,14 +195,14 @@ def boss_bg(size, rank):
 def boss(st, part, rank="red", frames=None, upright=None, only=None):
     """120장 한 바퀴. 긴 물건은 46도로 눕혀 제 축으로 돌고 칸 밖으로 넘친다. 둥근 물건은 세로축으로 돈다."""
     B = SPEC["boss"]; n = frames or B["frames"]; M, lng = part.base("boss", upright); u = st.size / 256; tilt = rot("z", -(90 - B["axis_deg"])) if lng else rot("z", -8) @ rot("x", 14)
-    q = (part.p - part.c) @ M.T; half = np.hypot(q[:, 0], q[:, 2]).max(); ln = np.ptp(q[:, 1])
+    q = (part.f - part.c) @ M.T; half = np.hypot(q[:, 0], q[:, 2]).max(); ln = np.ptp(q[:, 1])
     if lng: sc = min(2 * B["long_cells"] / (ln * .72 + 2 * half * .3), 1.5 / half / 2 * 1.35)
     else: sc = .88 / np.sqrt(half ** 2 * .6 + (ln / 2) ** 2 * .6)
     # 면적을 공식 중앙값에 맞춘다: 0·30·60·90도에서 재고 한 번 고친다
     def ar(sc): return np.mean([(st.mini.raw(tilt @ rot("y", a) @ M, sc, (0, 0), 2, 1, 1)[::2, ::2, 3] > .5).mean() for a in (0, 45, 90, 135)])
-    for _ in range(3): sc *= float(np.clip(np.sqrt(B["area"] / max(ar(sc), .02)), .7, 1.35))
-    ln2 = [np.ptp(((part.p - part.c) @ (tilt @ rot("y", a) @ M).T)[:, :2], 0).max() for a in range(0, 180, 15)]
-    sc = min(sc, 2 * (1.45 if lng and rank != "none" else .98) / (ln if lng else max(ln2)))
+    for _ in range(0 if part.focus else 3): sc *= float(np.clip(np.sqrt(B["area"] / max(ar(sc), .02)), .7, 1.35))
+    ln2 = [np.ptp(((part.f - part.c) @ (tilt @ rot("y", a) @ M).T)[:, :2], 0).max() for a in range(0, 180, 15)]
+    top = 2 * (1.45 if lng and rank != "none" else .98) / (ln if lng else max(ln2)); sc = top * part.zoom if part.focus else min(sc, top)     # focus면 면적 대신 고른 곳을 칸에 꽉 채운다
     g, gain = st.expose(tilt @ M, sc, 1); clear = rank == "none"; bg = np.zeros((st.size,) * 2 + (3,)) if clear else boss_bg(st.size, rank); out = []
     for i in (range(n) if only is None else only):
         x = st.raw(tilt @ rot("y", i * 360 / n) @ M, sc, (0, 0), 1, g, gain); x2 = down(x, st.size * 2); a = x2[..., 3] > .5; dt = nd.distance_transform_edt(~a) / 2 / u if a.any() else np.full(a.shape, 99.)
@@ -223,10 +253,10 @@ def treasure(st, part, disc_kind="bag", star=True, upright=None, only=None):
     T = SPEC["treasure"]; n = T["frames"]; M, lng = part.base("treasure", upright); u = st.size / 256; roll = -(90 - 52) if lng else -T["roll"]
     def R(f):
         c = np.cos(2 * np.pi * f / n); yaw = T["yaw"][0] * (.6 if lng else 1) - T["yaw"][1] * c; return rot("z", roll) @ rot("x", T["pitch"][0] - T["pitch"][1] * c) @ rot("y", yaw) @ M
-    bb = [bbox(part.p, part.c, R(f)) for f in range(0, n, 8)]; big = max(max(h[0] - l[0], h[1] - l[1]) for l, h in bb); net = T["long_side"] - 2 * T["outline_px"] / 256; sc = 2 * net / big
+    bb = [bbox(part.f, part.c, R(f)) for f in range(0, n, 8)]; big = max(max(h[0] - l[0], h[1] - l[1]) for l, h in bb); net = T["long_side"] - 2 * T["outline_px"] / 256; sc = 2 * net / big * part.zoom
     g, gain = st.expose(R(16), sc, 0); O = np.array(T["outline_rgb"]) / 255; out = []
     for f in (range(n) if only is None else only):
-        l, h = bbox(part.p, part.c, R(f)); x = st.raw(R(f), sc, tuple(-(l + h)[:2] / 2 * sc), 0, g, gain); x2 = down(x, st.size * 2); a = x2[..., 3] > .5; dt = nd.distance_transform_edt(~a) / 2 / u if a.any() else np.full(a.shape, 99.)
+        l, h = bbox(part.f, part.c, R(f)); x = st.raw(R(f), sc, tuple(-(l + h)[:2] / 2 * sc), 0, g, gain); x2 = down(x, st.size * 2); a = x2[..., 3] > .5; dt = nd.distance_transform_edt(~a) / 2 / u if a.any() else np.full(a.shape, 99.)
         ln = np.clip((T["outline_px"] + .25 - dt) * 2 * u, 0, 1)[..., None]; c = over(x2, np.concatenate([O * ln, ln], 2)); c = down(c, st.size)
         if disc_kind != "none": c = over(c, disc(st.size, f, disc_kind))
         if star: c = over(stars(st.size, f), c)

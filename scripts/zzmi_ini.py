@@ -183,7 +183,7 @@ class Ini:
             env[str(k).lstrip("$").lower()] = float(v)
         ctx = dict(env=env, unknown=set(), errors=[], draws=[], bound=set(), all=all_branches, draw_type=draw_type)
         for sec in (sections or self.draw_sections()):
-            st = dict(ib=None, tex={}, section=sec)
+            st = dict(ib=None, tex={}, section=sec, own=False, vb=None)
             self._run(sec.lower(), st, ctx, 0)
         return dict(draws=ctx["draws"], unknown=sorted(ctx["unknown"]), errors=ctx["errors"],
                     bound=sorted(ctx["bound"]))
@@ -249,6 +249,9 @@ class Ini:
             kl = k.lower()
             if kl == "ib":
                 st["ib"] = None if v.lower() == "null" else strip_ref(v)
+                st["own"] = depth == 0      # ib set in the section itself, not in a shared command list
+            elif re.match(r"^vb\d+$", kl):
+                st["vb"] = strip_ref(v)      # explicit buffer swap (deferred draws)
             elif kl == "run":
                 tgt = v.lower()
                 if tgt.startswith("commandlist"):
@@ -272,7 +275,7 @@ class Ini:
                     except ValueError:
                         ctx["errors"].append("line %d: %s" % (no, s))
                         continue
-                ctx["draws"].append(dict(section=st["section"], ib=st["ib"], count=count, first=first, line=no,
+                ctx["draws"].append(dict(section=st["section"], ib=st["ib"], own=st["own"], vb=st["vb"], count=count, first=first, line=no,
                                          textures={t: r for t, r in st["tex"].items()}))
             elif k.startswith("$") or kl.startswith(("local $", "global $")):
                 name = k.split("$", 1)[1].lower()
