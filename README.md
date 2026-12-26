@@ -12,6 +12,13 @@
 
 ![보스 재료 스타일](assets/boss.webp)
 
+## 예시: 캐릭터 무기
+게임 속 캐릭터 무기 16종을 같은 규격으로 그린 것입니다. 모양이 다른 물건이 어떻게 나오는지 볼 때 참고하세요.
+
+![귀중품 스타일 무기 16종](assets/weapons_treasure.webp)
+
+![보스 재료 스타일 무기 16종](assets/weapons_boss.webp)
+
 ## 왜 만들었나
 AI에게 아이콘을 시키면 매번, AI마다 다르게 나옵니다. 그래서 공식 아이콘 119종을 재서 각도·조명·음영·외곽선·바탕·크기를 코드에 고정했습니다.
 - **같은 입력이면 같은 그림이 나옵니다.** 같은 PC에서는 파일이 바이트까지 같습니다. 그래픽 카드가 다르면 픽셀 값이 조금 다를 수 있습니다.
@@ -59,11 +66,12 @@ AI에게 아이콘을 시키면 매번, AI마다 다르게 나옵니다. 그래�
 - 귀중품이 흔들리는 각도와 초당 장수는 파일에 적혀 있지 않아 눈으로 맞춘 값입니다.
 
 ## 크레딧
-- 예시 그림의 부품: **Kanou Sakura**의 Yidhari Devil Sister 모드
+- 맨 위 예시 그림 두 장의 부품: **Kanou Sakura**의 Yidhari Devil Sister 모드
+- 무기 예시 그림의 모델: Zenless Zone Zero (HoYoverse)
 - 라이브러리: [moderngl](https://github.com/moderngl/moderngl), NumPy, SciPy, Pillow
 - 코드는 [Claude Code](https://claude.com/claude-code)와 함께 만들었습니다.
 
 ## 라이선스와 주의
 코드는 [MIT](LICENSE)입니다. 만든 아이콘은 자유롭게 쓰되, 원래 모드의 이용 조건은 따로 지켜야 합니다.
 
-팬이 만든 비공식 도구이며 HoYoverse와 관계가 없습니다. Zenless Zone Zero와 그 그림의 권리는 HoYoverse에 있습니다. 이 저장소에는 게임에서 뽑은 그림이나 모델이 없고, 직접 잰 숫자만 있습니다.
+팬이 만든 비공식 도구이며 HoYoverse와 관계가 없습니다. Zenless Zone Zero와 그 그림의 권리는 HoYoverse에 있습니다. 무기 예시 그림은 게임 속 무기 모델을 이 도구로 그린 것입니다. 게임 모델과 텍스처 파일은 이 저장소에 없습니다.
